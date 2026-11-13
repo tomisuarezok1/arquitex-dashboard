@@ -26,6 +26,7 @@
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Sora:wght@600;700&display=swap" rel="stylesheet">
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+<script src="https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit" async defer></script>
 
 <style>
 /* ===== RESET & BASE ===== */
@@ -1840,6 +1841,13 @@ table { border-collapse: collapse; width: 100%; }
   cursor: not-allowed;
 }
 
+.captcha-box {
+  display: flex;
+  justify-content: center;
+  min-height: 65px;
+  margin: 4px 0 16px;
+}
+
 .auth-error {
   background: var(--color-error-bg);
   color: var(--color-error);
@@ -1968,6 +1976,7 @@ table { border-collapse: collapse; width: 100%; }
         <label for="authPassword">Contraseña</label>
         <input type="password" id="authPassword" required autocomplete="current-password" placeholder="••••••••">
       </div>
+      <div class="captcha-box" id="loginCaptcha"></div>
       <button type="submit" class="auth-btn" id="authSubmitBtn">Iniciar Sesión</button>
     </form>
   </div>
@@ -2162,6 +2171,8 @@ table { border-collapse: collapse; width: 100%; }
 <script>
 /* ===== CONSTANTS ===== */
 const SUPABASE_URL = 'https://dvnwkdtrksuxywfzzoki.supabase.co';
+// Cloudflare Turnstile (widget de Arquitex): el proyecto Supabase tiene el captcha nativo prendido
+const TURNSTILE_SITE_KEY = '0x4AAAAAADm0CSRw2ETU81ZA';
 const SUPABASE_ANON_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImR2bndrZHRya3N1eHl3Znp6b2tpIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NzI3MzExNTgsImV4cCI6MjA4ODMwNzE1OH0.NBLGEr0BQwjaEd2P2zdQutS2Q6zBYIl9KdhCAoVxHXk';
 
 const WEBHOOK_CONFIRM_PAGO = 'https://n8n.srv1099081.hstgr.cloud/webhook/confirmar-pago';
@@ -4295,6 +4306,41 @@ async function submitNewClient(e) {
   }
 }
 
+/* ===== CAPTCHA (Turnstile) ===== */
+var captchaWidgets = {};
+
+function renderCaptcha(containerId) {
+  var el = document.getElementById(containerId);
+  if (!el) return;
+  if (!window.turnstile) {
+    setTimeout(function() { renderCaptcha(containerId); }, 200);
+    return;
+  }
+  if (captchaWidgets[containerId] !== undefined) {
+    try { window.turnstile.remove(captchaWidgets[containerId]); } catch (e) {}
+  }
+  el.innerHTML = '';
+  captchaWidgets[containerId] = window.turnstile.render(el, {
+    sitekey: TURNSTILE_SITE_KEY,
+    theme: 'dark',
+    language: 'es'
+  });
+}
+
+function getCaptchaToken(containerId) {
+  var id = captchaWidgets[containerId];
+  if (id === undefined || !window.turnstile) return '';
+  return window.turnstile.getResponse(id) || '';
+}
+
+// Los tokens son de un solo uso: resetear después de cada intento
+function resetCaptcha(containerId) {
+  var id = captchaWidgets[containerId];
+  if (id !== undefined && window.turnstile) {
+    try { window.turnstile.reset(id); } catch (e) {}
+  }
+}
+
 /* ===== AUTH ===== */
 async function checkSession() {
   var { data: { session } } = await sb.auth.getSession();
@@ -4303,6 +4349,7 @@ async function checkSession() {
   } else {
     document.getElementById('authScreen').style.display = 'flex';
     document.getElementById('app').style.display = 'none';
+    renderCaptcha('loginCaptcha');
   }
 }
 
@@ -4322,10 +4369,23 @@ async function handleLogin(e) {
   var errEl = document.getElementById('authError');
   var btn = document.getElementById('authSubmitBtn');
   errEl.style.display = 'none';
+
+  var captchaToken = getCaptchaToken('loginCaptcha');
+  if (!captchaToken) {
+    errEl.textContent = 'Esperá a que termine la verificación de seguridad y volvé a intentar';
+    errEl.style.display = 'block';
+    return;
+  }
+
   btn.disabled = true;
   btn.textContent = 'Ingresando…';
 
-  var { data, error } = await sb.auth.signInWithPassword({ email: email, password: password });
+  var { data, error } = await sb.auth.signInWithPassword({
+    email: email,
+    password: password,
+    options: { captchaToken: captchaToken }
+  });
+  resetCaptcha('loginCaptcha');
   if (error) {
     errEl.textContent = error.message === 'Invalid login credentials'
       ? 'Email o contraseña incorrectos'
@@ -4346,6 +4406,7 @@ async function handleLogout() {
   document.getElementById('authPassword').value = '';
   document.getElementById('authError').style.display = 'none';
   closeUserMenu();
+  renderCaptcha('loginCaptcha');
 }
 
 function toggleUserMenu() {
@@ -4378,6 +4439,7 @@ function openCrearUsuarioModal() {
       '<label class="form-label">Contraseña</label>' +
       '<input type="password" id="newUserPassword" class="form-input" required minlength="6" placeholder="Mínimo 6 caracteres">' +
     '</div>' +
+    '<div class="captcha-box" id="createUserCaptcha"></div>' +
     '<div class="auth-error" id="createUserError"></div>' +
     '<div style="display:flex;gap:8px;justify-content:flex-end;margin-top:16px;">' +
       '<button type="button" class="btn btn-secondary" onclick="closeModal()">Cancelar</button>' +
@@ -4386,6 +4448,7 @@ function openCrearUsuarioModal() {
   '</form>';
 
   openModal(html);
+  renderCaptcha('createUserCaptcha');
 }
 
 async function handleCrearUsuario(e) {
@@ -4395,10 +4458,23 @@ async function handleCrearUsuario(e) {
   var errEl = document.getElementById('createUserError');
   var btn = document.getElementById('createUserBtn');
   errEl.style.display = 'none';
+
+  var captchaToken = getCaptchaToken('createUserCaptcha');
+  if (!captchaToken) {
+    errEl.textContent = 'Esperá a que termine la verificación de seguridad y volvé a intentar';
+    errEl.style.display = 'block';
+    return;
+  }
+
   btn.disabled = true;
   btn.textContent = 'Creando…';
 
-  var { error } = await sb.auth.signUp({ email: email, password: password });
+  var { error } = await sb.auth.signUp({
+    email: email,
+    password: password,
+    options: { captchaToken: captchaToken }
+  });
+  resetCaptcha('createUserCaptcha');
   if (error) {
     errEl.textContent = error.message;
     errEl.style.display = 'block';
@@ -4419,6 +4495,7 @@ sb.auth.onAuthStateChange(function(event, session) {
   if (event === 'SIGNED_OUT') {
     document.getElementById('app').style.display = 'none';
     document.getElementById('authScreen').style.display = 'flex';
+    renderCaptcha('loginCaptcha');
   }
 });
 </script>
