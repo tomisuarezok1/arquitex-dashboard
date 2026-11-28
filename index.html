@@ -2289,6 +2289,7 @@ function conceptoLabel(c) {
   const map = {
     setup_c1: 'Setup (Cuota 1)',
     setup_c2: 'Setup (Cuota 2)',
+    setup_c3: 'Setup (Cuota 3)',
     mensualidad: 'Mensualidad',
     anualidad: 'Anualidad',
     ajuste: 'Ajuste'
@@ -3516,7 +3517,7 @@ function openEditCargoModal(cargoId) {
     '<form onsubmit="submitEditCargo(event, \'' + cargoId + '\')" class="modal-body">' +
     '<div class="form-grid">' +
       '<div class="form-group"><label class="form-label">Concepto</label><select class="form-select" name="concepto">' +
-        ['setup_c1','setup_c2','mensualidad','anualidad','ajuste'].map(function(c) {
+        ['setup_c1','setup_c2','setup_c3','mensualidad','anualidad','ajuste'].map(function(c) {
           return '<option value="' + c + '"' + (cargo.concepto === c ? ' selected' : '') + '>' + conceptoLabel(c) + '</option>';
         }).join('') +
       '</select></div>' +
@@ -3698,7 +3699,7 @@ function openAgregarCargoModal(clientId) {
     '<form onsubmit="submitAgregarCargo(event, \'' + clientId + '\')" class="modal-body">' +
     '<div class="form-grid">' +
       '<div class="form-group"><label class="form-label">Concepto</label><select class="form-select" name="concepto">' +
-        ['setup_c1','setup_c2','mensualidad','anualidad','ajuste'].map(function(c) {
+        ['setup_c1','setup_c2','setup_c3','mensualidad','anualidad','ajuste'].map(function(c) {
           return '<option value="' + c + '">' + conceptoLabel(c) + '</option>';
         }).join('') +
       '</select></div>' +
@@ -4289,13 +4290,22 @@ async function submitNewClient(e) {
     }
 
     // 3. Insert cargos in batch
+    var cargosError = null;
     if (cargos.length > 0) {
       var cRes = await sb.from('cargos').insert(cargos);
-      if (cRes.error) console.error('Error inserting cargos:', cRes.error);
+      if (cRes.error) {
+        console.error('Error inserting cargos:', cRes.error);
+        cargosError = cRes.error;
+      }
     }
 
     closeModal();
-    showToast('Cliente "' + nombre + '" creado con ' + cargos.length + ' cargos', 'success');
+    if (cargosError) {
+      // El cliente quedó creado pero sin cargos: decirlo, no festejar.
+      showToast('Cliente "' + nombre + '" creado, pero no se pudieron guardar los cargos: ' + (cargosError.message || 'error') + '. Cargalos desde «Agregar cargo».', 'error');
+    } else {
+      showToast('Cliente "' + nombre + '" creado con ' + cargos.length + ' cargos', 'success');
+    }
 
     // Reload data
     await loadData();
